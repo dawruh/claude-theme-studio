@@ -1,0 +1,5 @@
+{
+  "name": "claude-theme-studio",
+  "owner": { "name": "dawruh" },
+  "plugins": [{ "name": "theme-studio", "source": "./" }]
+}

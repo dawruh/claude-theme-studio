@@ -1,0 +1,10 @@
+{
+  "name": "theme-studio",
+  "version": "0.1.0",
+  "description": "Живые анимированные темы для десктопа с панелью выбора и кнопкой «Темы»",
+  "types": "./types/index.d.ts",
+  "license": "MIT",
+  "author": {
+    "name": "dawruh"
+  }
+}
