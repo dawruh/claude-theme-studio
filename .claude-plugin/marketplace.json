@@ -1,5 +1,13 @@
 {
   "name": "claude-theme-studio",
-  "owner": { "name": "dawruh" },
-  "plugins": [{ "name": "theme-studio", "source": "./" }]
+  "owner": {
+    "name": "dawruh"
+  },
+  "description": "Живые темы для Claude: Живое стекло, Созвездие и классические анимированные темы",
+  "plugins": [
+    {
+      "name": "theme-studio",
+      "source": "./"
+    }
+  ]
 }
