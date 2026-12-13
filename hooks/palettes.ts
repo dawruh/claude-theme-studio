@@ -92,4 +92,22 @@ export const PALETTES = {
       },
     },
   },
+  magic: {
+    label: 'Волшебница',
+    only: 'dark',
+    roles: { accent: '#ff8fc2', danger: '#ff6b81', success: '#7ee0b5', warning: '#ffd36b', pro: '#b99cff' },
+    dark: {
+      gray: {
+        anchors: {
+          'surface-0': '#140b24',
+          'surface-1': '#1a0f2e',
+          'surface-2': '#201336',
+          'surface-3': '#25173d',
+          'text-primary': '#fff0fa',
+          'text-secondary': '#e0c8e8',
+          'text-muted': '#bea6cc',
+        },
+      },
+    },
+  },
 }

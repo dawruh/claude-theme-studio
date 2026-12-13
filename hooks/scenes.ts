@@ -1,3 +1,5 @@
+import { MAGIC_SCENE } from './magic-scene'
+
 // Живые фоны тем: чистый SVG с CSS-анимацией.
 // Каждая сцена собирается один раз при загрузке модуля и хранится строкой.
 // У каждой движущейся детали есть место покоя, так что с выключенной
@@ -293,6 +295,7 @@ const SAKURA =
   '</svg>'
 
 export const SCENES: Record<string, string> = {
+  magic: MAGIC_SCENE,
   aurora: AURORA,
   synthwave: SYNTHWAVE,
   ocean: OCEAN,

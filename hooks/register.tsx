@@ -7,7 +7,7 @@ import { THEMES, buildLook, isThemeId } from './themes'
 
 const PANE = 'theme-picker'
 const STORE_KEY = 'theme'
-const DEFAULT_THEME: ThemeId = 'aurora'
+const DEFAULT_THEME: ThemeId = 'magic'
 
 const current = atom({ plugin: 'theme-studio', key: 'current' } as const, DEFAULT_THEME)
 
@@ -95,10 +95,23 @@ export const register: Register = on => {
       return next(e)
     }
 
-    const { Svg } = $.ui.resolve(e)
     const t = THEMES.find(x => x.id === e.props.scene)
+    const alt = `Живой фон: ${t?.name ?? e.props.scene}`
 
-    return <Svg source={scene} alt={`Живой фон: ${t?.name ?? e.props.scene}`} isInteractive />
+    if (e.surface === 'desktop' && e.props.scene === 'magic') {
+      // Волшебница: поверх сцены шейдер со шлейфом за курсором и вспышками по клику.
+      const { Shader, Svg } = $.ui.resolve(e)
+
+      return (
+        <Shader module="./magic-shader.ts">
+          <Svg source={scene} alt={alt} isInteractive />
+        </Shader>
+      )
+    }
+
+    const { Svg } = $.ui.resolve(e)
+
+    return <Svg source={scene} alt={alt} isInteractive />
   })
 
   // Отдельная кнопка «Темы» над полем ввода.

@@ -4,7 +4,7 @@ import { makeColors } from './make-colors.js'
 import { PALETTES } from './palettes'
 import { SOUNDS } from './sounds'
 
-export type ThemeId = 'aurora' | 'synthwave' | 'ocean' | 'cosmos' | 'sakura' | 'default'
+export type ThemeId = 'magic' | 'aurora' | 'synthwave' | 'ocean' | 'cosmos' | 'sakura' | 'default'
 
 export type ThemeInfo = {
   id: ThemeId
@@ -15,6 +15,7 @@ export type ThemeInfo = {
 
 /** Порядок карточек в панели выбора. */
 export const THEMES: readonly ThemeInfo[] = [
+  { id: 'magic', name: 'Волшебница', emoji: '🪄', blurb: 'Героиня, магический круг, шлейф за курсором и вспышки по клику' },
   { id: 'aurora', name: 'Северное сияние', emoji: '🌌', blurb: 'Переливы зелёного и фиолетового над горами' },
   { id: 'synthwave', name: 'Неон 80-х', emoji: '🌆', blurb: 'Закатное солнце и бегущая неоновая сетка' },
   { id: 'ocean', name: 'Глубина', emoji: '🌊', blurb: 'Лучи света, пузырьки и водоросли' },
@@ -28,6 +29,7 @@ export const isThemeId = (v: unknown): v is ThemeId => THEMES.some(t => t.id ===
 type Accent = { accent: string; bubble: string; card: string; text: string; glow: string; tint: string; mode: 'dark' | 'light' }
 
 const ACCENTS: Record<Exclude<ThemeId, 'default'>, Accent> = {
+  magic: { accent: '#ff8fc2', bubble: '#3a1a4e', card: '#1a0f2e', text: '#fff0fa', glow: '#ff8fc266', tint: '#160c28', mode: 'dark' },
   aurora: { accent: '#34d399', bubble: '#0f2e2a', card: '#0b1924', text: '#e6fbf4', glow: '#34d39955', tint: '#06121c', mode: 'dark' },
   synthwave: { accent: '#ff4fd8', bubble: '#3a0f4a', card: '#170e2e', text: '#fbeaff', glow: '#ff4fd866', tint: '#140a28', mode: 'dark' },
   ocean: { accent: '#38bdf8', bubble: '#0b3550', card: '#071c2c', text: '#e3f4ff', glow: '#38bdf855', tint: '#041828', mode: 'dark' },

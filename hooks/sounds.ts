@@ -20,7 +20,23 @@ function cues(s: Scale, wave: 'bell' | 'sine' | 'triangle', reverb: number): Non
   }
 }
 
-export const SOUNDS: Record<'aurora' | 'synthwave' | 'ocean' | 'cosmos' | 'sakura', ThemeSound> = {
+export const SOUNDS: Record<'magic' | 'aurora' | 'synthwave' | 'ocean' | 'cosmos' | 'sakura', ThemeSound> = {
+  // Сказочная музыкальная шкатулка: мягкий пэд, искрящиеся колокольчики, шёпот ветра.
+  magic: {
+    ambience: {
+      reverb: 0.7,
+      layers: [
+        { wave: 'sine', drone: true, notes: ['F2', 'C3', 'A3'], gain: 0.12, tremolo: { hz: 0.1, depth: 0.35 }, filter: { type: 'lowpass', hz: 600, to: 1100 } },
+        { wave: 'bell', scatter: 0.18, notes: ['C6', 'D6', 'F6', 'G6', 'A6', 'C7'], step: 0.09, gain: 0.06, release: 2.5 },
+        { wave: 'white', drone: true, gain: 0.025, filter: { type: 'bandpass', hz: 2500, to: 5000 } },
+      ],
+    },
+    cues: cues(
+      { send: ['F5', 'A5', 'C6'], done: ['F5', 'A5', 'C6', 'F6'], ask: ['C6', 'A5'], click: ['F5', 'G5', 'A5', 'C6', 'D6', 'F6'], low: 'F2' },
+      'bell',
+      0.65,
+    ),
+  },
   // Холодный пэд и редкие высокие колокольчики, как звёзды над снегом.
   aurora: {
     ambience: {
