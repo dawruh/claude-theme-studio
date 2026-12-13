@@ -23,12 +23,24 @@ async function apply($: EngineInterface, id: ThemeId, announce: boolean): Promis
       $.ui.log(unpainted)
     }
 
-    try {
-      await $.theme.set(built.look)
-    } catch (error) {
-      // Старая сборка без `style`: ставим тему без стиля сообщений.
-      $.ui.log(String(error))
-      await $.theme.set(built.plain)
+    let lastError: unknown
+
+    for (const variant of built.variants) {
+      try {
+        await $.theme.set(variant)
+        lastError = undefined
+        break
+      } catch (error) {
+        // Сборка не приняла часть темы: пробуем вариант попроще.
+        lastError = error
+        $.ui.log(String(error))
+      }
+    }
+
+    if (lastError !== undefined) {
+      $.ui.toast('Не удалось включить тему, подробности в логе')
+
+      return
     }
   }
 
@@ -141,6 +153,7 @@ export const register: Register = on => {
             )
           })}
         </Box>
+        <Text dimColor>🔊 У каждой темы свой звук: включи его кнопкой динамика в заголовке сессии.</Text>
         <Text dimColor>Подсказка: /themes cosmos — сменить тему без панели. Выбор запоминается.</Text>
       </Box>
     )

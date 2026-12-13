@@ -2,6 +2,7 @@ import type { ThemeSetArgs, ThemeStyle } from 'claude-code'
 
 import { makeColors } from './make-colors.js'
 import { PALETTES } from './palettes'
+import { SOUNDS } from './sounds'
 
 export type ThemeId = 'aurora' | 'synthwave' | 'ocean' | 'cosmos' | 'sakura' | 'default'
 
@@ -67,7 +68,8 @@ function styleFor(a: Accent): ThemeStyle {
   } as ThemeStyle
 }
 
-export type Built = { look: ThemeSetArgs; plain: ThemeSetArgs; problems: string[] }
+/** Варианты от полного к простому: старая сборка может не принять `sound` или `style`. */
+export type Built = { variants: ThemeSetArgs[]; problems: string[] }
 
 /** Собирает тему целиком: цвета, живой фон, стекло и стиль сообщений. */
 export function buildLook(id: Exclude<ThemeId, 'default'>): Built {
@@ -80,5 +82,7 @@ export function buildLook(id: Exclude<ThemeId, 'default'>): Built {
     backdrop: { scene: id, glass: { blur: 22, tint: a.tint, opacity: a.mode === 'dark' ? 0.55 : 0.6 } },
   }
 
-  return { plain, look: { ...plain, style: styleFor(a) }, problems }
+  const styled: ThemeSetArgs = { ...plain, style: styleFor(a) }
+
+  return { variants: [{ ...styled, sound: SOUNDS[id] }, styled, plain], problems }
 }
