@@ -2,14 +2,14 @@ import { expect, test } from 'claude-code/testing'
 
 import { fromBase64, readWav, shape, toBase64, writeWav } from './custom-sound'
 
-type Seen = { sets: Record<string, unknown>[]; store: Map<string, unknown>; writes: string[]; plays: unknown[]; clears: number }
+type Seen = { sets: Record<string, unknown>[]; store: Map<string, unknown>; writes: string[]; plays: unknown[]; clears: number; said: string[] }
 type Body = Extract<Parameters<typeof test>[1], (...args: never[]) => unknown>
 type Dollar = Parameters<Body>[0]
 type On = Parameters<Body>[1]
 
 /** Хуки, которые здесь стоят вместо движка. */
 function engine(on: On, stored: Record<string, unknown> = {}): Seen {
-  const seen: Seen = { sets: [], store: new Map(Object.entries(stored)), writes: [], plays: [], clears: 0 }
+  const seen: Seen = { sets: [], store: new Map(Object.entries(stored)), writes: [], plays: [], clears: 0, said: [] }
   on('command.register', () => ({ value: { command: 'themes' } }))
   on('theme.set', (_, e) => {
     seen.sets.push(e as Record<string, unknown>)
@@ -29,8 +29,16 @@ function engine(on: On, stored: Record<string, unknown> = {}): Seen {
 
     return { value: undefined }
   })
-  on('ui.toast', () => ({ value: undefined }))
-  on('ui.log', () => ({ value: undefined }))
+  on('ui.toast', (_, e) => {
+    seen.said.push(JSON.stringify(e))
+
+    return { value: undefined }
+  })
+  on('ui.log', (_, e) => {
+    seen.said.push(JSON.stringify(e))
+
+    return { value: undefined }
+  })
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('command.run', () => ({ text: '' }))
 
@@ -358,4 +366,42 @@ test('клавиша в поле ввода играет звук выбранн
   await raise({ origin: { kind: 'composer' }, key: { key: 'a' }, text: '', cursor: 0, start: 0, end: 0, inputText: 'a' })
 
   expect(JSON.stringify(seen.plays)).toContain('sounds/wood-k')
+})
+
+test('быстрый набор не упирается в предел приложения и не сыплет ошибками в чат', async ($, on) => {
+  const seen = engine(on, {
+    theme: 'glass-neon',
+    version: 5,
+    settings: { sound: { typing: 'custom', custom: { key: { name: 'hit-marker.mp3', file: '/s/key.wav', mime: 'audio/wav' } } } },
+  })
+  let pending = 0
+  let calls = 0
+  let t = 1000
+  // Как приложение: четыре звука звучат, пятый отклоняется.
+  on('audio.play', () => {
+    calls += 1
+
+    if (pending >= 4) {
+      throw new Error('$.audio.play: refused: 4 plays are going at once')
+    }
+
+    pending += 1
+
+    return new Promise<never>(() => undefined)
+  })
+  on('fs.read', () => ({ value: { base64: toBase64(writeWav(tone(22050, 1))) } }))
+  on('prompt.edit', (_, e) => ({ text: e.text + e.inputText, cursor: e.cursor + 1 }))
+  on('clock.now', () => ({ value: (t += 120) }))
+  on('clock.after', () => ({ value: undefined }))
+  await start($)
+  const before = seen.said.length
+  const raise = ($ as unknown as { prompt: { edit: (e: unknown) => Promise<unknown> } }).prompt.edit
+
+  for (let i = 0; i < 12; i += 1) {
+    await raise({ origin: { kind: 'composer' }, key: { key: 'a' }, text: '', cursor: 0, start: 0, end: 0, inputText: 'a' })
+  }
+
+  for (let i = 0; i < 5; i += 1) await Promise.resolve()
+  expect(calls).toBe(12)
+  expect(seen.said.slice(before).filter(x => x.includes('не сыгран') || x.includes('at once'))).toEqual([])
 })

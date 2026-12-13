@@ -1,6 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { CustomKind, CustomSound } from '../types'
+import { type Group, play } from './mixer'
 
 // Свои звуки: человек даёт путь к файлу на своём компьютере или ссылку на него,
 // мод кладёт копию в ~/.claude/theme-studio/sounds и играет её сам.
@@ -496,7 +497,7 @@ const forget = (file: string) => clips.delete(file)
 let warned = false
 
 /** Играет свой звук; файл читается один раз и дальше берётся из памяти. */
-export async function playCustom($: EngineInterface, s: CustomSound, gain: number): Promise<void> {
+export async function playCustom($: EngineInterface, s: CustomSound, gain: number, group: Group = 'cue'): Promise<void> {
   let clip = clips.get(s.file)
 
   if (clip === undefined) {
@@ -514,12 +515,7 @@ export async function playCustom($: EngineInterface, s: CustomSound, gain: numbe
     clips.set(s.file, clip)
   }
 
-  void $.audio.play(clip, { gain: Math.max(0, Math.min(4, gain)) }).catch(error => {
-    $.ui.log(`theme-studio: свой звук «${s.name}» не сыгран: ${String(error)}`)
-
-    if (!warned) {
-      warned = true
-      $.ui.toast(`Приложение не сыграло «${s.name}»: ${short(error)}`)
-    }
+  play($, clip, gain, group, error => {
+    $.ui.toast(`Приложение не сыграло «${s.name}»: ${short(error)}`)
   })
 }

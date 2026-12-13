@@ -4,6 +4,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { Activity, CustomKind, CustomSound, Settings, Tab, ThemeId } from '../types'
 import { importSound, playCustom } from './custom-sound'
 import { GLASS, glassById, glassIndex, glassLook, glassScene } from './glass'
+import { play } from './mixer'
 import { AMBIENCES, DEFAULTS, normalize, SCHEMES, SHAPES, TYPING } from './settings'
 import { starsBackdrop, starsLook } from './stars'
 
@@ -134,7 +135,7 @@ async function keySound($: EngineInterface, s: Settings, kind: 'k' | 'sp' | 'bk'
   }
 
   if (so.typing === 'custom' && so.custom.key !== undefined) {
-    await playCustom($, so.custom.key, kind === 'en' ? gain * 1.15 : gain)
+    await playCustom($, so.custom.key, kind === 'en' ? gain * 1.15 : gain, 'key')
 
     return
   }
@@ -144,7 +145,7 @@ async function keySound($: EngineInterface, s: Settings, kind: 'k' | 'sp' | 'bk'
   const suffix =
     kind === 'sp' ? 'sp' : kind === 'en' ? 'en' : kind === 'bk' ? (preset === 'crystal' ? 'bk' : 'k0') : `k${step % (preset === 'crystal' ? 8 : 3)}`
 
-  void $.audio.play({ asset: `sounds/${preset}-${suffix}.wav` }, { gain: Math.min(4, gain) }).catch(() => undefined)
+  play($, { asset: `sounds/${preset}-${suffix}.wav` }, gain, 'key')
 }
 
 async function cueSound($: EngineInterface, s: Settings, kind: 'send' | 'done' | 'ask'): Promise<void> {
