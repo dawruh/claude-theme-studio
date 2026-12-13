@@ -3,7 +3,7 @@
   "owner": {
     "name": "dawruh"
   },
-  "description": "Живые темы для Claude: Живое стекло, Созвездие и классические анимированные темы",
+  "description": "Живые темы для Claude: Живое стекло и Созвездие",
   "plugins": [
     {
       "name": "theme-studio",

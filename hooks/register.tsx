@@ -1,39 +1,38 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Activity, ClassicId, CustomKind, CustomSound, Settings, ThemeId } from '../types'
+import type { Activity, CustomKind, CustomSound, Settings, Tab, ThemeId } from '../types'
 import { importSound, playCustom } from './custom-sound'
-import { GLASS, glassById, glassLook, glassPreview, glassScene } from './glass'
-import { SCENES } from './scenes'
+import { GLASS, glassById, glassIndex, glassLook, glassScene } from './glass'
 import { AMBIENCES, DEFAULTS, normalize, SCHEMES, SHAPES, TYPING } from './settings'
-import { schemeColors, starsLook, starsPreview, starsScene } from './stars'
-import { buildLook, CLASSIC } from './themes'
+import { starsBackdrop, starsLook } from './stars'
 
 const PANE = 'theme-picker'
 const STORE_THEME = 'theme'
 const STORE_SETTINGS = 'settings'
 const STORE_VERSION = 'version'
-const VERSION = 4
+const VERSION = 5
 const DEFAULT_THEME: ThemeId = 'glass-neon'
 
 const current = atom({ plugin: 'theme-studio', key: 'current' } as const, DEFAULT_THEME)
 const activity = atom({ plugin: 'theme-studio', key: 'activity' } as const, 'idle' as Activity)
 const quiet = atom({ plugin: 'theme-studio', key: 'quiet' } as const, false)
 const settings = atom({ plugin: 'theme-studio', key: 'settings' } as const, DEFAULTS)
+const tab = atom({ plugin: 'theme-studio', key: 'tab' } as const, 'theme' as Tab)
 
 // ─── Каталог ────────────────────────────────────────────────────────
 
-type Kind = 'glass' | 'stars' | 'classic'
+type Kind = 'glass' | 'stars' | 'off'
 type Card = { id: ThemeId; name: string; emoji: string; blurb: string; kind: Kind }
 
-const MAIN: readonly Card[] = [
+const THEMES: readonly Card[] = [
   ...GLASS.map(g => ({ id: g.id, name: g.name, emoji: g.emoji, blurb: g.blurb, kind: 'glass' as const })),
   { id: 'stars', name: 'Созвездие', emoji: '✨', blurb: 'Вращающееся облако звёзд со связями', kind: 'stars' },
 ]
-const OTHER: readonly Card[] = CLASSIC.map(c => ({ ...c, kind: 'classic' as const }))
-const ALL: readonly Card[] = [...MAIN, ...OTHER]
+const OFF: Card = { id: 'default', name: 'Без оформления', emoji: '⚪', blurb: 'Обычный вид приложения', kind: 'off' }
+const ALL: readonly Card[] = [...THEMES, OFF]
 
-const cardOf = (id: ThemeId): Card => ALL.find(c => c.id === id) ?? MAIN[0]!
+const cardOf = (id: ThemeId): Card => ALL.find(c => c.id === id) ?? THEMES[0]!
 const isThemeId = (v: unknown): v is ThemeId => ALL.some(c => c.id === v)
 const kindOf = (id: ThemeId): Kind => cardOf(id).kind
 
@@ -52,14 +51,8 @@ async function apply($: EngineInterface, id: ThemeId, announce: boolean): Promis
     await $.theme.clear()
   } else {
     const s = await read($, settings)
-    const kind = kindOf(id)
     const g = glassById(id)
-    const built =
-      kind === 'glass' && g !== undefined
-        ? glassLook(g, s.sound)
-        : kind === 'stars'
-          ? starsLook(s.stars, s.sound)
-          : buildLook(id as ClassicId)
+    const built = g !== undefined ? glassLook(g, s.sound) : starsLook(s.stars, s.sound)
     const unpainted = built.problems.find((l: string) => l.startsWith("Desktop won't paint"))
 
     if (unpainted !== undefined) {
@@ -104,7 +97,7 @@ async function change($: EngineInterface, fn: (s: Settings) => Settings, look: b
   if (look) {
     const id = await read($, current)
 
-    if (id !== 'default' && kindOf(id) !== 'classic') {
+    if (id !== 'default') {
       await apply($, id, false)
     }
   }
@@ -112,12 +105,19 @@ async function change($: EngineInterface, fn: (s: Settings) => Settings, look: b
 
 const openPicker = ($: EngineInterface) => $.ui.open({ id: PANE, title: '🎨 Темы' })
 
+const SHAPE_INDEX = (id: Settings['stars']['shape']) => Math.max(0, SHAPES.findIndex(x => x[0] === id))
+const SCHEME_INDEX = (id: Settings['stars']['scheme']) => Math.max(0, SCHEMES.findIndex(x => x[0] === id))
+const POS_VALUE = { left: -1, center: 0, right: 1 } as const
+
 // ─── Звуки ──────────────────────────────────────────────────────────
 
 /** Громкость как у темы: 50 на ползунке звучит как обычно. */
 const gainOf = (v: number, all: number) => Math.sqrt(Math.max(0, v) / 50) * (all / 100)
 
-const studio = (id: ThemeId) => id !== 'default' && kindOf(id) !== 'classic'
+const studio = (id: ThemeId) => id !== 'default'
+
+/** Сессия идёт не на компьютере человека (облако): его файлы отсюда не видны. */
+let remote = false
 
 let lastKey = 0
 let step = 0
@@ -228,14 +228,15 @@ async function resetCustom($: EngineInterface, kind: CustomKind): Promise<void> 
 
 // ─── Хуки ───────────────────────────────────────────────────────────
 
-const hex3 = (h: string): [number, number, number] => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255) as [number, number, number]
-
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'themes',
-      description: 'Темы оформления: /themes, /themes glass-black, /themes звук отправка C:\\путь\\файл.mp3',
+      description: 'Темы оформления: /themes, /themes glass-black, /themes off, /themes звук отправка <путь или ссылка>',
     })
+
+    const machine = await $.session.machine().catch(() => undefined)
+    remote = machine?.sysname === 'Linux'
 
     await update($, settings, () => normalize(undefined))
     const savedSettings = await $.store.get(STORE_SETTINGS)
@@ -244,15 +245,10 @@ export const register: Register = on => {
       await update($, settings, () => normalize(savedSettings))
     }
 
-    // Один раз после обновления: «Живое стекло» становится темой по умолчанию.
-    const version = await $.store.get(STORE_VERSION)
-    let saved = await $.store.get(STORE_THEME)
+    // Старые темы (Волшебница, Сияние и другие) убраны: их место занимает стекло.
+    const saved = await $.store.get(STORE_THEME)
 
-    if (version !== VERSION) {
-      if (!isThemeId(saved) || kindOf(saved) === 'classic') {
-        saved = DEFAULT_THEME
-      }
-
+    if ((await $.store.get(STORE_VERSION)) !== VERSION) {
       await $.store.set(STORE_VERSION, VERSION)
     }
 
@@ -263,7 +259,7 @@ export const register: Register = on => {
 
   on('command.run', { command: 'themes' }, async ($, e) => {
     const args = e.args.trim()
-    const [first = '', second = '', ...rest] = args.split(/\s+/)
+    const [first = '', second = ''] = args.split(/\s+/)
     const word = first.toLowerCase()
 
     if (args === '') {
@@ -277,10 +273,10 @@ export const register: Register = on => {
       const path = args.slice(args.indexOf(second) + second.length).trim()
 
       if (kind === undefined) {
-        return { text: 'Так: /themes звук отправка|готово|вопрос|печать C:\\путь\\файл.mp3 (или «сброс»)' }
+        return { text: 'Так: /themes звук отправка|готово|вопрос|печать <путь к файлу или ссылка> (или «сброс»)' }
       }
 
-      if (path === 'сброс' || path === 'reset' || (path === '' && rest.length === 0)) {
+      if (path === 'сброс' || path === 'reset' || path === '') {
         await resetCustom($, kind)
 
         return { text: 'Вернул стандартный звук' }
@@ -289,10 +285,16 @@ export const register: Register = on => {
       return { text: await setCustom($, kind, path) }
     }
 
-    const hit = ALL.find(t => t.id === word || t.name.toLowerCase() === args.toLowerCase())
+    if (word === 'off' || word === 'выкл' || word === 'default') {
+      await apply($, 'default', true)
+
+      return { text: 'Оформление выключено. Включить снова: /themes' }
+    }
+
+    const hit = THEMES.find(t => t.id === word || t.name.toLowerCase() === args.toLowerCase())
 
     if (hit === undefined) {
-      return { text: `Нет такой темы. Есть: ${ALL.map(t => t.id).join(', ')}` }
+      return { text: `Нет такой темы. Есть: ${THEMES.map(t => t.id).join(', ')}, off` }
     }
 
     await apply($, hit.id, true)
@@ -379,68 +381,76 @@ export const register: Register = on => {
     return result
   }).catch(($, e, next) => next(e))
 
-  // Живой фон темы.
+  // Живой фон. Двигает его видеокарта (шейдер), а Svg под ним неподвижный:
+  // его видно только там, где шейдеров нет. Поэтому фон почти не ест память
+  // и процессор, и не тормозит интерфейс.
   on('ui.render', { component: 'Backdrop' }, async ($, e, next) => {
     const name = e.props.scene
+    const g = glassById(name)
 
-    if (e.surface !== 'desktop' && e.surface !== 'mobile') {
+    if ((e.surface !== 'desktop' && e.surface !== 'mobile') || (g === undefined && name !== 'stars')) {
       return next(e)
     }
 
     const els = $.ui.resolve(e)
     const { Svg } = els
-    const classic = SCENES[name]
+    const s = await read($, settings)
+    const gpu = e.surface === 'desktop' && 'Shader' in els
+    const act = await read($, activity)
+    const hushed = await read($, quiet)
+    const mood = s.fx.react && act === 'busy' ? 1 : s.fx.focus && hushed ? -1 : 0
 
-    if (classic !== undefined) {
-      const t = ALL.find(x => x.id === name)
-      const alt = `Живой фон: ${t?.name ?? name}`
+    if (g !== undefined) {
+      const svg = <Svg source={glassScene(g, s.fx)} alt={`Живое стекло: ${g.name}`} />
 
-      if (e.surface === 'desktop' && name === 'magic' && 'Shader' in els) {
-        // Волшебница: поверх сцены шейдер со шлейфом за курсором и вспышками по клику.
-        const { Shader } = els
-
-        return (
-          <Shader module="./magic-shader.ts">
-            <Svg source={classic} alt={alt} isInteractive />
-          </Shader>
-        )
+      if (!gpu) {
+        return svg
       }
 
-      return <Svg source={classic} alt={alt} isInteractive />
+      const { Shader } = els
+
+      return (
+        <Shader
+          module="./glass-shader.ts"
+          values={{
+            theme: glassIndex(g.id),
+            speed: s.fx.shift ? s.fx.speed : 0,
+            ribbons: s.fx.ribbons ? 1 : 0,
+            glare: s.fx.glare ? 1 : 0,
+            grain: s.fx.grain ? 1 : 0,
+            mood,
+            ripple: s.fx.ripple ? 1 : 0,
+          }}
+        >
+          {svg}
+        </Shader>
+      )
     }
 
-    const g = glassById(name)
+    const st = s.stars
+    const svg = <Svg source={starsBackdrop(st, !gpu)} alt="Созвездие: вращающееся облако звёзд" />
 
-    if (g === undefined && name !== 'stars') {
-      return next(e)
-    }
-
-    const s = await read($, settings)
-    const source = g !== undefined ? glassScene(g, s.fx) : starsScene(s.stars)
-    const alt = g !== undefined ? `Живое стекло: ${g.name}` : 'Созвездие: вращающееся облако звёзд'
-
-    if (e.surface !== 'desktop' || !('Shader' in els)) {
-      return <Svg source={source} alt={alt} isInteractive />
+    if (!gpu) {
+      return svg
     }
 
     const { Shader } = els
-    const act = await read($, activity)
-    const hushed = await read($, quiet)
-    const [r, gg, b] = hex3(g !== undefined ? g.acc[0] : schemeColors(s.stars.scheme)[0])
 
     return (
       <Shader
-        module="./glass-shader.ts"
+        module="./stars-shader.ts"
         values={{
-          busy: s.fx.react && act === 'busy' ? 1 : 0,
-          dim: s.fx.focus && hushed ? 1 : 0,
-          ripple: s.fx.ripple ? 1 : 0,
-          r,
-          g: gg,
-          b,
+          shape: SHAPE_INDEX(st.shape),
+          scheme: SCHEME_INDEX(st.scheme),
+          speed: st.rotate ? st.speed : 0,
+          tilt: st.tilt,
+          zoom: st.zoom,
+          pos: POS_VALUE[st.pos],
+          size: st.size,
+          mood,
         }}
       >
-        <Svg source={source} alt={alt} isInteractive />
+        {svg}
       </Shader>
     )
   })
@@ -470,15 +480,26 @@ export const register: Register = on => {
     )
   })
 
-  // Панель: темы, эффекты, созвездие и звук.
+  // Панель: три вкладки, только кнопки и текст. Без картинок, чтобы она не
+  // перестраивалась при прокрутке и не прыгала наверх.
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const els = $.ui.resolve(e)
     const { Box, Text, Button } = els
-    const Svg = 'Svg' in els ? els.Svg : undefined
     const Input = 'Input' in els ? els.Input : undefined
     const id = await read($, current)
     const s = await read($, settings)
+    const page = await read($, tab)
     const kind = kindOf(id)
+    const now = cardOf(id)
+
+    if (e.props.placement === 'widget') {
+      return (
+        <Box flexDirection="column" gap={0} padding={1}>
+          <Text bold>{`${now.emoji} ${now.name}`}</Text>
+          <Text dimColor>🎨 Темы</Text>
+        </Box>
+      )
+    }
 
     const pick = <T extends string | number>(
       key: string,
@@ -486,7 +507,7 @@ export const register: Register = on => {
       value: T,
       onPick: (v: T) => void,
     ) => (
-      <Box flexDirection="row" flexWrap="wrap" gap={1}>
+      <Box key={key} flexDirection="row" flexWrap="wrap" gap={1}>
         {options.map(([v, label]) => (
           <Button key={`${key}-${v}`} label={label} variant={v === value ? 'primary' : undefined} onPress={() => onPick(v)} />
         ))}
@@ -500,18 +521,22 @@ export const register: Register = on => {
     const fx = (k: keyof Settings['fx'], label: string) =>
       toggle(`fx-${k}`, label, s.fx[k] === true, () => void change($, x => ({ ...x, fx: { ...x.fx, [k]: !x.fx[k] } }), false))
 
-    const st = (k: 'rotate' | 'bgstars' | 'links' | 'glow', label: string) =>
+    const st = (k: 'rotate' | 'bgstars', label: string) =>
       toggle(`st-${k}`, label, s.stars[k], () => void change($, x => ({ ...x, stars: { ...x.stars, [k]: !x.stars[k] } }), false))
 
-    const row = (label: string, body: unknown) => (
-      <Box flexDirection="column" gap={0}>
+    const stars = <K extends 'speed' | 'size' | 'tilt' | 'zoom'>(k: K, label: string, options: readonly (readonly [number, string])[]) =>
+      row(`row-${k}`, label, pick(`st-${k}`, options, s.stars[k], v => void change($, x => ({ ...x, stars: { ...x.stars, [k]: v } }), false)))
+
+    const row = (key: string, label: string, body: unknown) => (
+      <Box key={key} flexDirection="column" gap={0}>
         <Text dimColor>{label}</Text>
         {body as never}
       </Box>
     )
 
     const vol = (k: 'all' | 'amb' | 'key' | 'cue', label: string) => {
-      const set = (d: number) => void change($, x => ({ ...x, sound: { ...x.sound, [k]: Math.max(0, Math.min(100, x.sound[k] + d)) } }), k !== 'key')
+      const set = (d: number) =>
+        void change($, x => ({ ...x, sound: { ...x.sound, [k]: Math.max(0, Math.min(100, x.sound[k] + d)) } }), k !== 'key')
 
       return (
         <Box key={`vol-${k}`} flexDirection="row" gap={1} alignItems="center">
@@ -519,22 +544,6 @@ export const register: Register = on => {
           <Button key={`vol-${k}-down`} label="−" onPress={() => set(-5)} />
           <Button key={`vol-${k}-up`} label="+" onPress={() => set(5)} />
         </Box>
-      )
-    }
-
-    const card = (c: Card) => {
-      const active = c.id === id
-      const g = glassById(c.id)
-      const preview = g !== undefined ? glassPreview(g) : starsPreview(s.stars)
-
-      return (
-        <Button key={`theme-${c.id}`} label={c.name} variant={active ? 'primary' : undefined} onPress={() => apply($, c.id, true)}>
-          <Box flexDirection="column" gap={0} width={26} padding={1} borderStyle={active ? 'round' : undefined}>
-            {Svg !== undefined && <Svg source={preview} alt={`Превью: ${c.name}`} width={200} height={112} />}
-            <Text bold>{`${c.emoji} ${c.name}${active ? '  ✓' : ''}`}</Text>
-            <Text dimColor>{c.blurb}</Text>
-          </Box>
-        </Button>
       )
     }
 
@@ -551,7 +560,7 @@ export const register: Register = on => {
           {Input !== undefined && (
             <Input
               key={`custom-${k}-path`}
-              placeholder="Путь к mp3 или wav, например C:\Users\Имя\Music\звук.mp3"
+              placeholder={remote ? 'Ссылка на файл: https://…/звук.mp3' : 'Путь к файлу (C:\\Users\\Имя\\Music\\звук.mp3) или ссылка https://…'}
               submitLabel="загрузить"
               onSubmit={v => void setCustom($, k, v)}
             />
@@ -560,98 +569,125 @@ export const register: Register = on => {
       )
     }
 
-    return (
-      <Box flexDirection="column" gap={1} padding={1}>
-        <Text bold>Живое стекло</Text>
-        {Svg === undefined && <Text dimColor>Темы рисуются только в десктопном и мобильном приложении.</Text>}
+    const tabs = (
+      <Box key="tabs" flexDirection="row" gap={1}>
+        {(
+          [
+            ['theme', '🎨 Тема'],
+            ['look', '🌌 Фон'],
+            ['sound', '🔊 Звук'],
+          ] as const
+        ).map(([t, label]) => (
+          <Button key={`tab-${t}`} label={label} variant={t === page ? 'primary' : undefined} onPress={() => void update($, tab, () => t)} />
+        ))}
+      </Box>
+    )
+
+    const themePage = (
+      <Box key="page-theme" flexDirection="column" gap={1}>
+        {THEMES.map(c => (
+          <Button key={`theme-${c.id}`} label={c.name} variant={c.id === id ? 'primary' : undefined} onPress={() => apply($, c.id, true)}>
+            <Box flexDirection="column" gap={0}>
+              <Text bold>{`${c.emoji} ${c.name}${c.id === id ? '  ✓' : ''}`}</Text>
+              <Text dimColor>{c.blurb}</Text>
+            </Box>
+          </Button>
+        ))}
+        {id === 'default' ? (
+          <Text dimColor>Оформление выключено: выбери тему выше.</Text>
+        ) : (
+          <Button key="theme-off" dimColor label="Выключить оформление" onPress={() => apply($, 'default', true)} />
+        )}
+      </Box>
+    )
+
+    const glassPage = (
+      <Box key="page-glass" flexDirection="column" gap={1}>
+        <Text bold>Эффекты стекла</Text>
         <Box flexDirection="row" flexWrap="wrap" gap={1}>
-          {MAIN.map(card)}
+          {fx('shift', 'Переливание')}
+          {fx('ribbons', 'Ленты')}
+          {fx('glare', 'Блик')}
+          {fx('grain', 'Зерно')}
         </Box>
+        {s.fx.shift &&
+          row(
+            'row-speed',
+            'Скорость переливания',
+            pick('speed', [[0.5, '0.5×'], [1, '1×'], [1.8, '1.8×'], [2.5, '2.5×'], [3, '3×']] as const, s.fx.speed, v => void change($, x => ({ ...x, fx: { ...x.fx, speed: v } }), false)),
+          )}
+      </Box>
+    )
 
-        <Text bold>Другие темы</Text>
+    const starsPage = (
+      <Box key="page-stars" flexDirection="column" gap={1}>
+        <Text bold>Созвездие</Text>
+        {row('row-shape', 'Форма', pick('shape', SHAPES, s.stars.shape, v => void change($, x => ({ ...x, stars: { ...x.stars, shape: v } }), false)))}
+        {row(
+          'row-scheme',
+          'Цвета',
+          pick(
+            'scheme',
+            SCHEMES.map(([v, label]) => [v, label] as const),
+            s.stars.scheme,
+            v => void change($, x => ({ ...x, stars: { ...x.stars, scheme: v } }), true),
+          ),
+        )}
         <Box flexDirection="row" flexWrap="wrap" gap={1}>
-          {OTHER.map(c => (
-            <Button key={`theme-${c.id}`} label={`${c.emoji} ${c.name}`} variant={c.id === id ? 'primary' : undefined} onPress={() => apply($, c.id, true)} />
-          ))}
+          {st('rotate', 'Вращение')}
+          {st('bgstars', 'Звёзды фона')}
         </Box>
+        {s.stars.rotate && stars('speed', 'Скорость вращения', [[0.5, '0.5×'], [1, '1×'], [1.5, '1.5×'], [2, '2×'], [3, '3×']])}
+        {stars('size', 'Размер звёзд', [[0.7, 'Мелкие'], [1, 'Обычные'], [1.4, 'Крупные'], [2, 'Огромные']])}
+        {stars('tilt', 'Наклон', [[-30, 'Снизу'], [8, 'Сбоку'], [18, 'Чуть сверху'], [35, 'Сверху'], [60, 'Почти сверху']])}
+        {stars('zoom', 'Масштаб', [[0.7, '70%'], [0.85, '85%'], [1, '100%'], [1.2, '120%'], [1.5, '150%']])}
+        {row('row-pos', 'Положение', pick('pos', [['left', 'Слева'], ['center', 'Центр'], ['right', 'Справа']] as const, s.stars.pos, v => void change($, x => ({ ...x, stars: { ...x.stars, pos: v } }), false)))}
+      </Box>
+    )
 
-        {kind === 'glass' && (
-          <Box flexDirection="column" gap={1}>
-            <Text bold>Эффекты стекла</Text>
-            <Box flexDirection="row" flexWrap="wrap" gap={1}>
-              {fx('shift', 'Переливание')}
-              {fx('ribbons', 'Ленты')}
-              {fx('glare', 'Блик')}
-              {fx('grain', 'Зерно')}
-            </Box>
-            {s.fx.shift &&
-              row(
-                'Скорость переливания',
-                pick('speed', [[0.5, '0.5×'], [1, '1×'], [1.8, '1.8×'], [2.5, '2.5×'], [3, '3×']] as const, s.fx.speed, v => void change($, x => ({ ...x, fx: { ...x.fx, speed: v } }), false)),
-              )}
+    const lookPage =
+      kind === 'off' ? (
+        <Text key="page-off" dimColor>
+          Оформление выключено. Выбери тему на вкладке «Тема».
+        </Text>
+      ) : (
+        <Box key="page-look" flexDirection="column" gap={1}>
+          {kind === 'glass' ? glassPage : starsPage}
+          <Text bold>Живой фон</Text>
+          <Box flexDirection="row" flexWrap="wrap" gap={1}>
+            {kind === 'glass' && fx('ripple', 'Волна по клику')}
+            {fx('react', 'Свечение, пока Claude пишет')}
+            {fx('focus', 'Затемнение при наборе')}
           </Box>
-        )}
+        </Box>
+      )
 
-        {kind === 'stars' && (
-          <Box flexDirection="column" gap={1}>
-            <Text bold>Созвездие</Text>
-            {row('Форма', pick('shape', SHAPES, s.stars.shape, v => void change($, x => ({ ...x, stars: { ...x.stars, shape: v } }), false)))}
-            {row(
-              'Цвета',
-              pick(
-                'scheme',
-                SCHEMES.map(([v, label]) => [v, label] as const),
-                s.stars.scheme,
-                v => void change($, x => ({ ...x, stars: { ...x.stars, scheme: v } }), true),
-              ),
-            )}
-            <Box flexDirection="row" flexWrap="wrap" gap={1}>
-              {st('rotate', 'Вращение')}
-              {st('bgstars', 'Звёзды фона')}
-              {st('links', 'Связи')}
-              {st('glow', 'Свечение')}
-            </Box>
-            {row('Скорость вращения', pick('sspeed', [[0.5, '0.5×'], [1, '1×'], [1.5, '1.5×'], [2, '2×'], [3, '3×']] as const, s.stars.speed, v => void change($, x => ({ ...x, stars: { ...x.stars, speed: v } }), false)))}
-            {row('Размер звёзд', pick('size', [[0.7, 'Мелкие'], [1, 'Обычные'], [1.4, 'Крупные'], [2, 'Огромные']] as const, s.stars.size, v => void change($, x => ({ ...x, stars: { ...x.stars, size: v } }), false)))}
-            {row('Частиц', pick('count', [[300, '300'], [500, '500'], [700, '700'], [1000, '1000'], [1400, '1400']] as const, s.stars.count, v => void change($, x => ({ ...x, stars: { ...x.stars, count: v } }), false)))}
-            {row('Наклон', pick('tilt', [[-30, 'Снизу'], [8, 'Сбоку'], [18, 'Чуть сверху'], [35, 'Сверху'], [60, 'Почти сверху']] as const, s.stars.tilt, v => void change($, x => ({ ...x, stars: { ...x.stars, tilt: v } }), false)))}
-            {row('Масштаб', pick('zoom', [[0.7, '70%'], [0.85, '85%'], [1, '100%'], [1.2, '120%'], [1.5, '150%']] as const, s.stars.zoom, v => void change($, x => ({ ...x, stars: { ...x.stars, zoom: v } }), false)))}
-            {row('Положение', pick('pos', [['left', 'Слева'], ['center', 'Центр'], ['right', 'Справа']] as const, s.stars.pos, v => void change($, x => ({ ...x, stars: { ...x.stars, pos: v } }), false)))}
-          </Box>
-        )}
-
-        {kind !== 'classic' && id !== 'default' && (
-          <Box flexDirection="column" gap={1}>
-            <Text bold>Живой фон</Text>
-            <Box flexDirection="row" flexWrap="wrap" gap={1}>
-              {fx('ripple', 'Волна по клику')}
-              {fx('react', 'Реакция на Claude')}
-              {fx('focus', 'Затемнение при наборе')}
-            </Box>
-          </Box>
-        )}
-
-        <Text bold>🔊 Звук</Text>
+    const soundPage = (
+      <Box key="page-sound" flexDirection="column" gap={1}>
         <Box flexDirection="row" flexWrap="wrap" gap={2}>
           {vol('all', 'Общая')}
           {vol('amb', 'Фон')}
           {vol('key', 'Печать')}
           {vol('cue', 'Сигналы')}
         </Box>
-        {row('Фоновая музыка', pick('amb', AMBIENCES, s.sound.ambience, v => void change($, x => ({ ...x, sound: { ...x.sound, ambience: v } }), true)))}
-        {row('Звук печати', pick('typing', TYPING, s.sound.typing, v => void change($, x => ({ ...x, sound: { ...x.sound, typing: v } }), false)))}
-
+        {row('row-amb', 'Фоновая музыка', pick('amb', AMBIENCES, s.sound.ambience, v => void change($, x => ({ ...x, sound: { ...x.sound, ambience: v } }), true)))}
+        {row('row-typing', 'Звук печати', pick('typing', TYPING, s.sound.typing, v => void change($, x => ({ ...x, sound: { ...x.sound, typing: v } }), false)))}
         <Text bold>Свои звуки</Text>
         <Text dimColor>
-          {Input !== undefined
-            ? 'Вставь путь к файлу и нажми Enter. Стандартный звук останется: вернуть его можно кнопкой «Сбросить».'
-            : 'Команда: /themes звук отправка C:\\путь\\файл.mp3 (готово, вопрос, печать; «сброс» вернёт стандартный).'}
+          {remote
+            ? 'Эта сессия работает в облаке и не видит файлы на твоём компьютере: вставь прямую ссылку на звук или загрузи его из обычной сессии на ПК.'
+            : 'Вставь путь к файлу или ссылку и нажми Enter. MP3, WAV, OGG, M4A, FLAC: мод сам переведёт в нужный вид и обрежет до 6 секунд (печать до 1).'}
         </Text>
+        {Input === undefined && <Text dimColor>Команда: /themes звук отправка путь-или-ссылка («сброс» вернёт стандартный).</Text>}
         {KINDS.map(([k, label]) => custom(k, label))}
-        <Text dimColor>
-          WAV до 1 МБ играет сразу. MP3 и другие форматы мод переводит в WAV через ffmpeg (winget install ffmpeg).
-        </Text>
         <Text dimColor>Фон и сигналы темы включаются кнопкой динамика в заголовке сессии. Всё запоминается.</Text>
+      </Box>
+    )
+
+    return (
+      <Box flexDirection="column" gap={1} padding={1}>
+        {tabs}
+        {page === 'theme' ? themePage : page === 'look' ? lookPage : soundPage}
       </Box>
     )
   })

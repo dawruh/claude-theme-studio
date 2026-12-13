@@ -3,7 +3,7 @@ import type { AmbienceId, Settings, StarScheme, StarShape, TypingId } from '../t
 /** Настройки по умолчанию: те, что выбраны в студии темы. */
 export const DEFAULTS: Settings = {
   fx: { shift: true, speed: 1.8, ribbons: true, glare: true, grain: true, ripple: false, react: true, focus: true },
-  stars: { shape: 'nebula', scheme: 'mono', rotate: true, bgstars: true, links: true, glow: true, speed: 1, size: 1, count: 700, tilt: 18, zoom: 1, pos: 'center' },
+  stars: { shape: 'nebula', scheme: 'mono', rotate: true, bgstars: true, speed: 1, size: 1, tilt: 18, zoom: 1, pos: 'center' },
   sound: { all: 95, amb: 15, key: 53, cue: 15, ambience: 'pad', typing: 'wood', custom: {} },
 }
 
@@ -57,9 +57,9 @@ export function normalize(raw: unknown): Settings {
     },
     stars: {
       shape: pick(st.shape, SHAPES, d.stars.shape), scheme: pick(st.scheme, SCHEMES, d.stars.scheme),
-      rotate: bool(st.rotate, d.stars.rotate), bgstars: bool(st.bgstars, d.stars.bgstars), links: bool(st.links, d.stars.links),
-      glow: bool(st.glow, d.stars.glow), speed: num(st.speed, 0.25, 3, d.stars.speed), size: num(st.size, 0.5, 2.5, d.stars.size),
-      count: num(st.count, 200, 1500, d.stars.count), tilt: num(st.tilt, -70, 70, d.stars.tilt), zoom: num(st.zoom, 0.5, 1.8, d.stars.zoom),
+      rotate: bool(st.rotate, d.stars.rotate), bgstars: bool(st.bgstars, d.stars.bgstars),
+      speed: num(st.speed, 0.25, 3, d.stars.speed), size: num(st.size, 0.5, 2.5, d.stars.size),
+      tilt: num(st.tilt, -70, 70, d.stars.tilt), zoom: num(st.zoom, 0.5, 1.8, d.stars.zoom),
       pos: st.pos === 'left' || st.pos === 'right' ? st.pos : 'center',
     },
     sound: {

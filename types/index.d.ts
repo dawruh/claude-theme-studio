@@ -1,6 +1,9 @@
 export type GlassId = 'glass-neon' | 'glass-sunset' | 'glass-ocean' | 'glass-graphite' | 'glass-black'
-export type ClassicId = 'magic' | 'aurora' | 'synthwave' | 'ocean' | 'cosmos' | 'sakura'
-export type ThemeId = GlassId | 'stars' | ClassicId | 'default'
+/** 'default': оформление выключено, стандартный вид приложения. */
+export type ThemeId = GlassId | 'stars' | 'default'
+
+/** Вкладка панели тем. */
+export type Tab = 'theme' | 'look' | 'sound'
 
 /** Что сейчас делает Claude: для капсулы над полем ввода и реакции фона. */
 export type Activity = 'idle' | 'busy' | 'done' | 'waiting'
@@ -29,11 +32,8 @@ export type StarsCfg = {
   scheme: StarScheme
   rotate: boolean
   bgstars: boolean
-  links: boolean
-  glow: boolean
   speed: number
   size: number
-  count: number
   tilt: number
   zoom: number
   pos: 'left' | 'center' | 'right'
@@ -56,9 +56,16 @@ export type Settings = { fx: GlassFx; stars: StarsCfg; sound: SoundCfg }
 export type StudioTheme = ThemeId
 export type StudioActivity = Activity
 export type StudioSettings = Settings
+export type StudioTab = Tab
 
 declare module 'claude-code' {
   interface PluginState {
-    'theme-studio': { current: StudioTheme; activity: StudioActivity; quiet: boolean; settings: StudioSettings }
+    'theme-studio': {
+      current: StudioTheme
+      activity: StudioActivity
+      quiet: boolean
+      settings: StudioSettings
+      tab: StudioTab
+    }
   }
 }

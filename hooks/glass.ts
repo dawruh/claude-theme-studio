@@ -6,7 +6,8 @@ import { glassSound } from './glass-sound'
 
 // «Живое стекло»: тёмные темы в духе iOS Liquid Glass.
 // Фон: пять мягких пятен цвета, которые плавают и переливаются, ленты света,
-// блик, зерно и виньетка. Всё вектор и CSS-анимация, без фильтров размытия.
+// блик, зерно и виньетка. Двигает их видеокарта (glass-shader.ts), здесь только
+// цвета тем и неподвижный кадр для мест, где шейдеров нет.
 
 export type GlassTheme = {
   id: GlassId
@@ -107,37 +108,24 @@ const BLOBS = [
   [1300, 780, 290, 35],
 ] as const
 
-/** Зерно: плитка из случайных точек, всегда одна и та же. */
-function grainTile(): string {
-  let s = 11
-  const rand = () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296
-  let dots = ''
-
-  for (let i = 0; i < 46; i += 1) {
-    const x = Math.round(rand() * 640) / 10
-    const y = Math.round(rand() * 640) / 10
-    const o = Math.round((0.25 + rand() * 0.6) * 100) / 100
-    dots += `<circle cx="${x}" cy="${y}" r=".7" opacity="${o}"/>`
-  }
-
-  return `<pattern id="gr" width="64" height="64" patternUnits="userSpaceOnUse"><g fill="#ffffff">${dots}</g></pattern>`
-}
-
-const GRAIN = grainTile()
 const R1 = 'M-100 420C300 260 700 560 1100 380S1600 300 1800 360'
 const R2 = 'M-100 700C260 820 640 560 1000 700S1500 820 1800 640'
 
-/** Мягкая лента: шесть слоёв одной кривой вместо размытия. */
-const ribbon = (d: string, grad: string, w: number, cls: string): string =>
-  `<g class="rb ${cls}" fill="none" stroke="url(#${grad})" stroke-linecap="round" stroke-opacity=".17">` +
-  [2.4, 1.9, 1.5, 1.15, 0.8, 0.45].map(k => `<path d="${d}" stroke-width="${Math.round(w * k)}"/>`).join('') +
+/** Мягкая лента: несколько слоёв одной кривой вместо размытия. */
+const ribbon = (d: string, grad: string, w: number): string =>
+  `<g fill="none" stroke="url(#${grad})" stroke-linecap="round" stroke-opacity=".2">` +
+  [2.2, 1.5, 0.9, 0.45].map(k => `<path d="${d}" stroke-width="${Math.round(w * k)}"/>`).join('') +
   '</g>'
 
 const cache = new Map<string, string>()
 
-/** Сцена темы под нынешние эффекты. Собирается один раз на набор настроек. */
+/**
+ * Неподвижный кадр темы. Движение рисует видеокарта (glass-shader.ts) поверх
+ * него; этот кадр виден, только где шейдеров нет (телефон), так что в нём нет
+ * ни одной CSS-анимации: он рисуется один раз и больше не стоит ничего.
+ */
 export function glassScene(t: GlassTheme, fx: GlassFx): string {
-  const key = `${t.id}|${fx.shift ? fx.speed : 0}|${+fx.ribbons}${+fx.glare}${+fx.grain}`
+  const key = `${t.id}|${+fx.ribbons}`
   const hit = cache.get(key)
 
   if (hit !== undefined) {
@@ -145,38 +133,15 @@ export function glassScene(t: GlassTheme, fx: GlassFx): string {
   }
 
   const c = t.c
-  const period = Math.round((18 / Math.max(0.2, fx.speed)) * 10) / 10
-  let style =
-    '.in{transform-box:fill-box;transform-origin:50% 50%;animation:in 2.4s cubic-bezier(.2,.8,.2,1) both}' +
-    '@keyframes in{from{opacity:0;transform:scale(.25)}}' +
-    '.bl{transform-box:fill-box;transform-origin:50% 50%;animation:mv 26s ease-in-out infinite alternate}' +
-    '@keyframes mv{0%{transform:translate(0px,0px)}50%{transform:translate(120px,-80px)}100%{transform:translate(-100px,60px)}}' +
-    '.rb{transform-box:fill-box;transform-origin:50% 50%;animation:rb 30s ease-in-out infinite alternate}' +
-    '.rb2{animation-duration:38s;animation-direction:alternate-reverse}' +
-    '@keyframes rb{from{transform:rotate(-6deg) translateY(30px)}to{transform:rotate(5deg) translateY(-40px)}}' +
-    '.gl{animation:gl 11s ease-in-out infinite;transform:translateX(-900px)}' +
-    '@keyframes gl{0%{transform:translateX(-900px)}55%,100%{transform:translateX(2200px)}}'
-
   let defs = ''
   let blobs = ''
 
-  BLOBS.forEach(([x, y, r, mv], i) => {
-    const first = c[i % 5]!
-    const stops = (cls: string) =>
-      `<stop offset="0" class="${cls}" stop-color="${first}" stop-opacity=".95"/>` +
-      `<stop offset=".5" class="${cls}" stop-color="${first}" stop-opacity=".42"/>` +
-      `<stop offset="1" class="${cls}" stop-color="${first}" stop-opacity="0"/>`
-    defs += `<radialGradient id="b${i}">${stops(`s${i}`)}</radialGradient>`
-    style += `.m${i}{animation-duration:${mv}s}.i${i}{animation-delay:${(i * 0.15).toFixed(2)}s}`
-
-    if (fx.shift) {
-      const seq = [0, 1, 2, 3].map(j => c[(i + j) % 5]!)
-      style +=
-        `.s${i}{animation:k${i} ${period}s linear infinite}` +
-        `@keyframes k${i}{0%,100%{stop-color:${seq[0]}}25%{stop-color:${seq[1]}}50%{stop-color:${seq[2]}}75%{stop-color:${seq[3]}}}`
-    }
-
-    blobs += `<g class="in i${i}"><circle class="bl m${i}" cx="${x}" cy="${y}" r="${Math.round(r * 1.75)}" fill="url(#b${i})"/></g>`
+  BLOBS.forEach(([x, y, r], i) => {
+    const col = c[i % 5]!
+    defs +=
+      `<radialGradient id="b${i}"><stop offset="0" stop-color="${col}" stop-opacity=".95"/>` +
+      `<stop offset=".5" stop-color="${col}" stop-opacity=".42"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></radialGradient>`
+    blobs += `<circle cx="${x}" cy="${y}" r="${Math.round(r * 1.75)}" fill="url(#b${i})"/>`
   })
 
   defs +=
@@ -184,49 +149,24 @@ export function glassScene(t: GlassTheme, fx: GlassFx): string {
     `<stop offset=".5" stop-color="${c[1]}"/><stop offset="1" stop-color="${c[3]}" stop-opacity="0"/></linearGradient>` +
     `<linearGradient id="r2" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="${c[4]}" stop-opacity="0"/>` +
     `<stop offset=".5" stop-color="${c[2]}"/><stop offset="1" stop-color="${c[0]}" stop-opacity="0"/></linearGradient>` +
-    '<linearGradient id="gg" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffffff" stop-opacity="0"/>' +
-    '<stop offset=".5" stop-color="#ffffff" stop-opacity=".09"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></linearGradient>' +
     '<radialGradient id="vg" cx=".5" cy=".5" r=".75"><stop offset=".35" stop-color="#000000" stop-opacity="0"/>' +
-    '<stop offset="1" stop-color="#000000" stop-opacity=".78"/></radialGradient>' +
-    (fx.grain ? GRAIN : '')
+    '<stop offset="1" stop-color="#000000" stop-opacity=".78"/></radialGradient>'
 
   const svg =
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice">' +
-    `<style>${style}</style><defs>${defs}</defs>` +
+    `<defs>${defs}</defs>` +
     `<rect width="1600" height="1000" fill="${t.bg}"/>` +
     `<g opacity="${t.dim}">${blobs}</g>` +
-    (fx.ribbons ? `<g opacity="${t.id === 'glass-black' ? 0.22 : 0.42}">${ribbon(R1, 'r1', 90, '')}${ribbon(R2, 'r2', 70, 'rb2')}</g>` : '') +
-    (fx.glare ? '<g transform="rotate(18 800 500)"><rect class="gl" x="0" y="-300" width="420" height="1700" fill="url(#gg)"/></g>' : '') +
-    '<rect width="1600" height="1000" fill="url(#vg)"/>' +
-    (fx.grain ? '<rect width="1600" height="1000" fill="url(#gr)" opacity=".06"/>' : '') +
-    '</svg>'
+    (fx.ribbons ? `<g opacity="${t.id === 'glass-black' ? 0.22 : 0.42}">${ribbon(R1, 'r1', 90)}${ribbon(R2, 'r2', 70)}</g>` : '') +
+    '<rect width="1600" height="1000" fill="url(#vg)"/></svg>'
 
   cache.set(key, svg)
 
   return svg
 }
 
-/** Маленькое неподвижное превью для карточки. */
-export function glassPreview(t: GlassTheme): string {
-  const blobs = BLOBS.map(
-    ([x, y, r], i) => `<circle cx="${x}" cy="${y}" r="${Math.round(r * 1.75)}" fill="url(#p${i})"/>`,
-  ).join('')
-  const defs = t.c
-    .map(
-      (col, i) =>
-        `<radialGradient id="p${i}"><stop offset="0" stop-color="${col}" stop-opacity=".95"/>` +
-        `<stop offset=".5" stop-color="${col}" stop-opacity=".4"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></radialGradient>`,
-    )
-    .join('')
-
-  return (
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice">' +
-    `<defs>${defs}</defs><rect width="1600" height="1000" fill="${t.bg}"/>` +
-    `<g opacity="${Math.min(1, t.dim * 1.5)}">${blobs}</g>` +
-    `<rect x="420" y="560" width="760" height="150" rx="75" fill="${t.ub[0]}" opacity=".9"/>` +
-    '<rect x="220" y="260" width="900" height="200" rx="60" fill="#1a1a24" opacity=".92"/></svg>'
-  )
-}
+/** Номер темы для шейдера: в том же порядке, что таблицы glass-shader.ts. */
+export const glassIndex = (id: GlassId): number => Math.max(0, GLASS.findIndex(t => t.id === id))
 
 // ─── Цвета и сообщения ──────────────────────────────────────────────
 
@@ -324,7 +264,7 @@ export function glassLook(t: GlassTheme, sound: SoundCfg): Built {
       ub: t.ub,
       surfaces: t.surfaces,
       text: t.text,
-      glass: { blur: 30, tint: t.id === 'glass-black' ? '#000000' : '#08080e', opacity: 0.42 },
+      glass: { blur: 14, tint: t.id === 'glass-black' ? '#000000' : '#08080e', opacity: 0.5 },
       deep: t.id === 'glass-black',
     },
     sound,
