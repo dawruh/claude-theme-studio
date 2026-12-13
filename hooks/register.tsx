@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Activity, CustomKind, CustomSound, Settings, Tab, ThemeId } from '../types'
-import { importSound, playCustom } from './custom-sound'
+import { importSound, playCue, playCustom } from './custom-sound'
 import { GLASS, glassById, glassIndex, glassLook, glassScene } from './glass'
 import { play } from './mixer'
 import { AMBIENCES, DEFAULTS, normalize, SCHEMES, SHAPES, TYPING } from './settings'
@@ -119,6 +119,8 @@ const studio = (id: ThemeId) => id !== 'default'
 
 /** Сессия идёт не на компьютере человека (облако): его файлы отсюда не видны. */
 let remote = false
+/** Сессия идёт на Windows: сигналы играет система, а не окно приложения. */
+let windows = false
 
 let lastKey = 0
 let step = 0
@@ -152,7 +154,14 @@ async function cueSound($: EngineInterface, s: Settings, kind: 'send' | 'done' |
   const c = s.sound.custom[kind]
 
   if (c !== undefined) {
-    await playCustom($, c, gainOf(s.sound.cue, s.sound.all) * 1.6)
+    const gain = gainOf(s.sound.cue, s.sound.all) * 1.6
+
+    if (windows) {
+      // Не ждём: система держит процесс, пока звук не доиграет.
+      void playCue($, c, gain)
+    } else {
+      await playCustom($, c, gain)
+    }
   }
 }
 
@@ -238,6 +247,7 @@ export const register: Register = on => {
 
     const machine = await $.session.machine().catch(() => undefined)
     remote = machine?.sysname === 'Linux'
+    windows = machine?.sysname === 'Windows_NT'
 
     await update($, settings, () => normalize(undefined))
     const savedSettings = await $.store.get(STORE_SETTINGS)

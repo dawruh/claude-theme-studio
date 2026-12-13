@@ -1,6 +1,6 @@
 {
   "name": "theme-studio",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "Живое стекло и Созвездие: живые темы на видеокарте, звуки печати и свои звуки",
   "types": "./types/index.d.ts",
   "license": "MIT",

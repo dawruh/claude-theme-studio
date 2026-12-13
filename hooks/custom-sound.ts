@@ -493,7 +493,10 @@ export async function importSound($: EngineInterface, kind: CustomKind, raw: str
 // ─── Игра ───────────────────────────────────────────────────────────
 
 const clips = new Map<string, { base64: string; mime: string }>()
-const forget = (file: string) => clips.delete(file)
+const forget = (file: string) => {
+  clips.delete(file)
+  ready.delete(file.replace(/\.wav$/i, '') + '-cue.wav')
+}
 let warned = false
 
 /** Играет свой звук; файл читается один раз и дальше берётся из памяти. */
@@ -518,4 +521,50 @@ export async function playCustom($: EngineInterface, s: CustomSound, gain: numbe
   play($, clip, gain, group, error => {
     $.ui.toast(`Приложение не сыграло «${s.name}»: ${short(error)}`)
   })
+}
+
+// Сигналы на Windows играет сама система: приложение в свёрнутом окне молчит,
+// а сигнал нужен как раз тогда, когда на Claude не смотрят.
+const PLAY = "$ErrorActionPreference = 'Stop'; $p = New-Object System.Media.SoundPlayer $env:TS_FILE; $p.PlaySync()"
+const ready = new Map<string, number>()
+
+/** Копия звука с нужной громкостью: у системного проигрывателя своей громкости нет. */
+async function leveled($: EngineInterface, s: CustomSound, gain: number): Promise<string> {
+  const out = s.file.replace(/\.wav$/i, '') + '-cue.wav'
+
+  if (ready.get(out) !== gain) {
+    const pcm = readWav(fromBase64((await $.fs.read(s.file, { as: 'bytes' })).base64))
+
+    if (pcm === undefined) {
+      throw new Error('файл не разобрать')
+    }
+
+    await $.fs.write(out, { base64: toBase64(writeWav(shape(pcm.rate, pcm.mono.map(v => v * gain), 6))) })
+    ready.set(out, gain)
+  }
+
+  return out
+}
+
+/** Играет сигнал через Windows, слышно и при свёрнутом окне. Не вышло: играет приложение. */
+export async function playCue($: EngineInterface, s: CustomSound, gain: number): Promise<void> {
+  if (gain <= 0.01) {
+    return
+  }
+
+  try {
+    const file = await leveled($, s, gain)
+    const root = (await $.env.get('SystemRoot')) ?? 'C:\\Windows'
+    const run = await $.process.run(
+      [`${root}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`, '-NoProfile', '-NonInteractive', '-EncodedCommand', encodedCommand(PLAY)],
+      { env: { TS_FILE: file.replace(/\//g, '\\') }, timeoutMs: 20000 },
+    )
+
+    if (run.exitCode !== 0) {
+      throw new Error(short(run.stderr))
+    }
+  } catch (error) {
+    $.ui.log(`theme-studio: Windows не сыграла «${s.name}»: ${short(error)}`, { to: 'debug' })
+    await playCustom($, s, gain)
+  }
 }

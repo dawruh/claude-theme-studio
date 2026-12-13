@@ -251,14 +251,17 @@ test('WAV любого вида приводится к моно 22 кГц и р
   expect(out.length).toBeLessThan(1024 * 1024)
 })
 
+/** Один вид пути на любой системе: прямые слэши, без буквы диска. */
+const norm = (p: string) => p.replace(/\\/g, '/').replace(/^[a-z]:/i, '')
+
 /** Хуки для своих звуков: дом /home/me, файлы в памяти, компьютер под Windows. */
 function files(on: On, seen: Seen, disk: Map<string, string>, sysname = 'Windows_NT') {
   on('session.machine', () => ({ value: { sysname, release: '10.0', machine: 'x86_64', packageManagers: [], runtimes: [] } }))
   on('env.get', (_, e) => ({ value: (e as { name: string }).name === 'HOME' ? '/home/me' : undefined }))
   on('fs.read', (_, e) => {
     // Движок делает путь абсолютным: ищем файл по концу пути.
-    const path = (e as { path: string }).path
-    const b = disk.get(path) ?? [...disk].find(([k]) => path.endsWith(k))?.[1]
+    const path = norm((e as { path: string }).path)
+    const b = [...disk].reverse().find(([k]) => path.endsWith(norm(k)))?.[1]
 
     if (b === undefined) {
       throw new Error('ENOENT: no such file')
@@ -268,7 +271,7 @@ function files(on: On, seen: Seen, disk: Map<string, string>, sysname = 'Windows
   })
   on('fs.write', (_, e) => {
     const { path, base64 } = e as { path: string; base64?: string }
-    seen.writes.push(path)
+    seen.writes.push(norm(path))
 
     if (base64 !== undefined) {
       disk.set(path, base64)
@@ -405,3 +408,37 @@ test('быстрый набор не упирается в предел прил
   expect(calls).toBe(12)
   expect(seen.said.slice(before).filter(x => x.includes('не сыгран') || x.includes('at once'))).toEqual([])
 })
+
+const CUSTOM_SEND = { sound: { custom: { send: { name: 'a.wav', file: '/home/me/send.wav', mime: 'audio/wav' } } } }
+const submit = ($: Dollar) => {
+  const raise = ($ as unknown as { prompt: { submit: (e: unknown) => Promise<unknown> } }).prompt.submit
+
+  return raise({ text: 'привет', origin: { kind: 'composer' } })
+}
+
+for (const exitCode of [0, 1]) {
+  test(`на Windows сигнал играет система (код ${exitCode})`, async ($, on) => {
+    const seen = engine(on, { theme: 'default', version: 5, settings: CUSTOM_SEND })
+    const argv: string[][] = []
+    files(on, seen, new Map([['/home/me/send.wav', toBase64(writeWav(tone()))]]))
+    on('prompt.submit', (_, e) => ({ text: e.text }))
+    on('process.run', (_, e) => {
+      argv.push((e as { argv: string[] }).argv)
+
+      return { value: { exitCode, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    })
+    await start($)
+    await submit($)
+
+    // Сигнал идёт своим чередом: даём ему доиграть.
+    for (let i = 0; i < 200 && !(argv.length > 0 && (exitCode === 0 || seen.plays.length > 0)); i += 1) {
+      await run($, '')
+    }
+
+    expect(argv.length).toBe(1)
+    expect(argv[0]![0]).toContain('powershell.exe')
+    expect(seen.writes.some(w => w.endsWith('send-cue.wav'))).toBe(true)
+    // Система не смогла: звук играет приложение, как раньше.
+    expect(seen.plays.length).toBe(exitCode === 0 ? 0 : 1)
+  })
+}
